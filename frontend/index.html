@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Multi-Unit EMG System</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+    <style>
+        .unit-indicator {
+            cursor: pointer;
+            transition: filter 0.3s ease, fill 0.3s ease, stroke 0.3s ease;
+            filter: drop-shadow(0 0 4px rgba(0, 0, 0, 0.5));
+            transform-origin: center;
+        }
+        .unit-indicator:hover {
+            filter: drop-shadow(0 0 8px rgba(255, 255, 255, 0.8));
+        }
+        .unit-indicator:active {
+            filter: drop-shadow(0 0 12px rgba(255, 255, 255, 1));
+        }
+        .unit-indicator.online {
+            fill: #10b981;
+            stroke: #059669;
+            filter: drop-shadow(0 0 6px rgba(16, 185, 129, 0.8));
+        }
+        .unit-indicator.offline {
+            fill: #6b7280;
+            stroke: #4b5563;
+            opacity: 0.7;
+        }
+        .unit-indicator.selected {
+            stroke: #fbbf24;
+            stroke-width: 5;
+            fill: #fbbf24;
+            filter: drop-shadow(0 0 10px rgba(251, 191, 36, 1));
+            animation: pulse 2s infinite;
+        }
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.7; }
+        }
+    </style>
+</head>
+<body class="bg-gray-900 text-white">
+    <div class="flex h-screen">
+        <!-- Left Panel - Controls -->
+        <div class="w-1/3 p-6 overflow-y-auto border-r border-gray-700">
+            <!-- Header -->
+            <header class="mb-6">
+                <h1 class="text-3xl font-bold mb-2">Multi-Unit EMG System</h1>
+                <p class="text-gray-400 text-sm">Real-time biosignal monitoring</p>
+            </header>
+
+            <!-- Connection Controls -->
+            <section class="bg-gray-800 rounded-lg p-4 mb-4">
+                <h2 class="text-xl font-semibold mb-3">Connection</h2>
+                <div class="flex flex-col gap-2">
+                    <button id="btn-scan" class="bg-blue-600 hover:bg-blue-700 px-4 py-2 rounded text-sm">
+                        Scan Devices
+                    </button>
+                    <button id="btn-connect" class="bg-green-600 hover:bg-green-700 px-4 py-2 rounded text-sm">
+                        Connect Available
+                    </button>
+                    <button id="btn-disconnect" class="bg-red-600 hover:bg-red-700 px-4 py-2 rounded text-sm">
+                        Disconnect All
+                    </button>
+                </div>
+                <div id="connection-info" class="mt-3 text-xs text-gray-400">
+                    No devices connected
+                </div>
+            </section>
+
+            <!-- Patient Info & Session Control -->
+            <section class="bg-gray-800 rounded-lg p-4 mb-4">
+                <h2 class="text-xl font-semibold mb-3">Session Control</h2>
+                <div class="space-y-3">
+                    <div>
+                        <label class="block mb-1 text-sm">Patient Name</label>
+                        <input id="patient-name" type="text" class="w-full bg-gray-700 px-3 py-2 rounded text-sm" placeholder="Enter name">
+                    </div>
+                    <div>
+                        <label class="block mb-1 text-sm">Patient Age</label>
+                        <input id="patient-age" type="number" class="w-full bg-gray-700 px-3 py-2 rounded text-sm" placeholder="Enter age">
+                    </div>
+                    <button id="btn-start-session" class="w-full bg-green-600 hover:bg-green-700 px-4 py-2 rounded text-sm">
+                        Start Recording
+                    </button>
+                    <button id="btn-stop-session" class="w-full bg-red-600 hover:bg-red-700 px-4 py-2 rounded text-sm" disabled>
+                        Stop Recording
+                    </button>
+                    <button id="btn-download" class="w-full bg-purple-600 hover:bg-purple-700 px-4 py-2 rounded text-sm" disabled>
+                        Download CSV
+                    </button>
+                    <div id="session-status" class="text-xs text-gray-400"></div>
+                </div>
+            </section>
+
+            <!-- Vibration Control -->
+            <section class="bg-gray-800 rounded-lg p-4 mb-4">
+                <h2 class="text-xl font-semibold mb-3">Vibration Control</h2>
+                <div class="space-y-2">
+                    <div class="flex gap-2">
+                        <button id="btn-vib-left-on" class="flex-1 bg-yellow-600 hover:bg-yellow-700 px-3 py-2 rounded text-sm">
+                            Left ON
+                        </button>
+                        <button id="btn-vib-left-off" class="flex-1 bg-gray-600 hover:bg-gray-700 px-3 py-2 rounded text-sm">
+                            Left OFF
+                        </button>
+                    </div>
+                    <div class="flex gap-2">
+                        <button id="btn-vib-right-on" class="flex-1 bg-yellow-600 hover:bg-yellow-700 px-3 py-2 rounded text-sm">
+                            Right ON
+                        </button>
+                        <button id="btn-vib-right-off" class="flex-1 bg-gray-600 hover:bg-gray-700 px-3 py-2 rounded text-sm">
+                            Right OFF
+                        </button>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Device List -->
+            <section class="bg-gray-800 rounded-lg p-4">
+                <h2 class="text-xl font-semibold mb-3">Device Status</h2>
+                <div class="space-y-2 text-sm">
+                    <div id="device-status-1" class="flex items-center justify-between p-2 bg-gray-700 rounded cursor-pointer hover:bg-gray-600" onclick="selectUnit(1)">
+                        <span>Left Calf</span>
+                        <span class="status-dot text-red-500">●</span>
+                    </div>
+                    <div id="device-status-2" class="flex items-center justify-between p-2 bg-gray-700 rounded cursor-pointer hover:bg-gray-600" onclick="selectUnit(2)">
+                        <span>Right Calf</span>
+                        <span class="status-dot text-red-500">●</span>
+                    </div>
+                    <div id="device-status-3" class="flex items-center justify-between p-2 bg-gray-700 rounded cursor-pointer hover:bg-gray-600" onclick="selectUnit(3)">
+                        <span>Left Thigh</span>
+                        <span class="status-dot text-red-500">●</span>
+                    </div>
+                    <div id="device-status-4" class="flex items-center justify-between p-2 bg-gray-700 rounded cursor-pointer hover:bg-gray-600" onclick="selectUnit(4)">
+                        <span>Right Thigh</span>
+                        <span class="status-dot text-red-500">●</span>
+                    </div>
+                    <div id="device-status-5" class="flex items-center justify-between p-2 bg-gray-700 rounded cursor-pointer hover:bg-gray-600" onclick="selectUnit(5)">
+                        <span>Waist IMU</span>
+                        <span class="status-dot text-red-500">●</span>
+                    </div>
+                </div>
+            </section>
+        </div>
+
+        <!-- Right Panel - Anatomy & Graphs -->
+        <div class="flex-1 flex flex-col">
+            <!-- Anatomy Figure - LARGER SIZE -->
+            <div class="h-1/2 p-4 border-b border-gray-700 flex items-center justify-center relative" style="background: transparent;">
+                <div class="relative w-full h-full flex items-center justify-center">
+                    <!-- Background body image - INCREASED SIZE -->
+                    <img src="/image.png" alt="Body diagram" class="h-full w-auto object-contain" style="max-height: 100%;">
+                    
+                    <!-- Overlay SVG for interactive unit indicators - LARGER BUTTONS -->
+                    <svg viewBox="0 0 400 600" class="absolute inset-0 w-full h-full" style="pointer-events: none;">
+                        <!-- Unit indicators positioned over the image -->
+                        <!-- Coordinates adjusted for typical body diagram -->
+                        
+                        <!-- Waist/Pelvic (5) - Center, pelvic area -->
+                        <circle id="unit-5" cx="200" cy="220" r="30" class="unit-indicator offline" stroke-width="4" onclick="selectUnit(5)" style="pointer-events: all;"/>
+                        <text x="200" y="225" text-anchor="middle" fill="white" font-size="12" font-weight="bold" pointer-events="none">Waist</text>
+                        <text x="200" y="238" text-anchor="middle" fill="white" font-size="10" pointer-events="none">IMU</text>
+                        
+                        <!-- Left Thigh (3) - Upper leg -->
+                        <circle id="unit-3" cx="160" cy="330" r="28" class="unit-indicator offline" stroke-width="4" onclick="selectUnit(3)" style="pointer-events: all;"/>
+                        <text x="160" y="335" text-anchor="middle" fill="white" font-size="11" font-weight="bold" pointer-events="none">Left</text>
+                        <text x="160" y="347" text-anchor="middle" fill="white" font-size="11" font-weight="bold" pointer-events="none">Thigh</text>
+                        
+                        <!-- Right Thigh (4) - Upper leg -->
+                        <circle id="unit-4" cx="240" cy="330" r="28" class="unit-indicator offline" stroke-width="4" onclick="selectUnit(4)" style="pointer-events: all;"/>
+                        <text x="240" y="335" text-anchor="middle" fill="white" font-size="11" font-weight="bold" pointer-events="none">Right</text>
+                        <text x="240" y="347" text-anchor="middle" fill="white" font-size="11" font-weight="bold" pointer-events="none">Thigh</text>
+                        
+                        <!-- Left Calf (1) - Lower leg -->
+                        <circle id="unit-1" cx="160" cy="470" r="28" class="unit-indicator offline" stroke-width="4" onclick="selectUnit(1)" style="pointer-events: all;"/>
+                        <text x="160" y="475" text-anchor="middle" fill="white" font-size="11" font-weight="bold" pointer-events="none">Left</text>
+                        <text x="160" y="487" text-anchor="middle" fill="white" font-size="11" font-weight="bold" pointer-events="none">Calf</text>
+                        
+                        <!-- Right Calf (2) - Lower leg -->
+                        <circle id="unit-2" cx="240" cy="470" r="28" class="unit-indicator offline" stroke-width="4" onclick="selectUnit(2)" style="pointer-events: all;"/>
+                        <text x="240" y="475" text-anchor="middle" fill="white" font-size="11" font-weight="bold" pointer-events="none">Right</text>
+                        <text x="240" y="487" text-anchor="middle" fill="white" font-size="11" font-weight="bold" pointer-events="none">Calf</text>
+                        
+                        <!-- Labels - positioned in empty side areas -->
+                        <text x="50" y="100" text-anchor="start" fill="#9ca3af" font-size="18" font-weight="bold" pointer-events="none">Body</text>
+                        <text x="50" y="125" text-anchor="start" fill="#9ca3af" font-size="18" font-weight="bold" pointer-events="none">Unit</text>
+                        <text x="50" y="150" text-anchor="start" fill="#9ca3af" font-size="18" font-weight="bold" pointer-events="none">Map</text>
+                        
+                        <text x="350" y="440" text-anchor="end" fill="#6b7280" font-size="14" pointer-events="none">Click on</text>
+                        <text x="350" y="455" text-anchor="end" fill="#6b7280" font-size="14" pointer-events="none">units to</text>
+                        <text x="350" y="470" text-anchor="end" fill="#6b7280" font-size="14" pointer-events="none">view data</text>
+                    </svg>
+                </div>
+            </div>
+
+            <!-- Live Graphs -->
+            <div class="h-1/2 bg-gray-900 p-6 overflow-y-auto">
+                <div id="no-selection" class="h-full flex items-center justify-center text-gray-500">
+                    <div class="text-center">
+                        <svg class="w-16 h-16 mx-auto mb-4 text-gray-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"></path>
+                        </svg>
+                        <p class="text-lg">Select a unit to view live data</p>
+                    </div>
+                </div>
+                
+                <div id="unit-graphs" class="hidden space-y-4">
+                    <div class="bg-gray-800 rounded-lg p-4">
+                        <h3 id="graph-title" class="text-xl font-semibold mb-3">Unit Data</h3>
+                        
+                        <!-- EMG Chart Container with Fixed Height -->
+                        <div id="emg-chart-container" class="mb-4">
+                            <h4 class="text-sm text-gray-400 mb-2">EMG Signal - Muscle Activity vs Time</h4>
+                            <div style="height: 250px; position: relative;">
+                                <canvas id="chart-selected-emg"></canvas>
+                            </div>
+                        </div>
+                        
+                        <!-- IMU Chart Container with Fixed Height -->
+                        <div id="imu-chart-container">
+                            <h4 class="text-sm text-gray-400 mb-2">IMU - Accelerometer (X, Y, Z) vs Time</h4>
+                            <div style="height: 250px; position: relative;">
+                                <canvas id="chart-selected-imu"></canvas>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="/app.js"></script>
+</body>
+</html>
+
