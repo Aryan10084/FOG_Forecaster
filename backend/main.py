@@ -50,7 +50,9 @@ async def get_image():
 
 @app.get("/favicon.ico")
 async def get_favicon():
-    return FileResponse(frontend_path / "favicon.ico", status_code=200)
+    # Return 204 No Content if favicon doesn't exist
+    from fastapi.responses import Response
+    return Response(status_code=204)
 
 # ===== BLE ENDPOINTS =====
 
@@ -80,11 +82,13 @@ async def get_status():
 # ===== SESSION ENDPOINTS =====
 
 @app.post("/api/session/start")
-async def start_session(patient_name: str, patient_age: int):
+async def start_session(patient_name: str, patient_age: int, activity: str):
     """Start a new recording session"""
-    session_id = session_manager.start_session(patient_name, patient_age)
+    # Get list of connected device IDs
+    connected_devices = list(ble_manager.clients.keys())
+    session_id = session_manager.start_session(patient_name, patient_age, activity, connected_devices)
     await ble_manager.start_streaming()
-    return {"session_id": session_id, "status": "started"}
+    return {"session_id": session_id, "status": "started", "connected_devices": connected_devices}
 
 @app.post("/api/session/stop")
 async def stop_session():

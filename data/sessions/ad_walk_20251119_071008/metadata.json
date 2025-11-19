@@ -1,0 +1,12 @@
+{
+  "session_id": "ad_walk_20251119_071008",
+  "patient_name": "ad",
+  "patient_age": 14,
+  "activity": "walk",
+  "connected_devices": [
+    2
+  ],
+  "start_time": "2025-11-19T07:10:08.589090",
+  "session_dir": "data\\sessions\\ad_walk_20251119_071008",
+  "end_time": "2025-11-19T07:10:39.589328"
+}

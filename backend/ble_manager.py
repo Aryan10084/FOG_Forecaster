@@ -195,9 +195,8 @@ class BLEManager:
                 # Sync time
                 await self._sync_time(device_id)
                 
-                # Auto-start streaming
-                await client.write_gatt_char(CONTROL_UUID, bytes([0x01]))
-                print(f"✓ Setup complete: {device_name} (streaming started)")
+                # Don't auto-start streaming - wait for user to start recording
+                print(f"✓ Setup complete: {device_name} (ready)")
                 
             except Exception as e:
                 error_msg = str(e)
@@ -236,8 +235,8 @@ class BLEManager:
                 connected.append(device_name)
                 
                 await self._sync_time(device_id)
-                await client.write_gatt_char(CONTROL_UUID, bytes([0x01]))
-                print(f"✓ Setup complete: {device_name} (streaming started)")
+                # Don't auto-start streaming - wait for user to start recording
+                print(f"✓ Setup complete: {device_name} (ready)")
                 
             except Exception as e:
                 error_msg = str(e) or "Connection timeout"
@@ -284,11 +283,25 @@ class BLEManager:
     async def start_streaming(self):
         """Start data streaming from all units (called when session starts)"""
         self.streaming = True
+        # Send start command to all connected devices
+        for device_id, client in self.clients.items():
+            try:
+                await client.write_gatt_char(CONTROL_UUID, bytes([0x01]))
+                print(f"Started streaming: {DEVICE_NAMES.get(device_id, f'Device {device_id}')}")
+            except Exception as e:
+                print(f"Error starting streaming for device {device_id}: {e}")
         print("Session recording started - data will be saved to CSV")
     
     async def stop_streaming(self):
         """Stop data streaming (called when session stops)"""
         self.streaming = False
+        # Send stop command to all connected devices
+        for device_id, client in self.clients.items():
+            try:
+                await client.write_gatt_char(CONTROL_UUID, bytes([0x02]))
+                print(f"Stopped streaming: {DEVICE_NAMES.get(device_id, f'Device {device_id}')}")
+            except Exception as e:
+                print(f"Error stopping streaming for device {device_id}: {e}")
         print("Session recording stopped - CSV file finalized")
     
     async def set_vibration(self, unit_id: int, enabled: bool) -> bool:

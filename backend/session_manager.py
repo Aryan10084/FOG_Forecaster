@@ -19,10 +19,10 @@ class SessionManager:
         self.csv_file = None
         self.lock = threading.Lock()
         
-    def start_session(self, patient_name: str, patient_age: int) -> str:
+    def start_session(self, patient_name: str, patient_age: int, activity: str, connected_devices: list) -> str:
         """Start a new recording session"""
         timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-        session_id = f"{patient_name}_{timestamp}"
+        session_id = f"{patient_name}_{activity}_{timestamp}"
         
         session_dir = self.data_dir / session_id
         session_dir.mkdir(exist_ok=True)
@@ -31,6 +31,8 @@ class SessionManager:
             "session_id": session_id,
             "patient_name": patient_name,
             "patient_age": patient_age,
+            "activity": activity,
+            "connected_devices": connected_devices,
             "start_time": datetime.now().isoformat(),
             "session_dir": session_dir
         }
@@ -45,19 +47,24 @@ class SessionManager:
         self.csv_file = open(csv_path, 'w', newline='')
         self.csv_writer = csv.writer(self.csv_file)
         
-        # Write CSV header
-        header = [
-            "timestamp",
-            "left_calf_emg", "left_calf_ax", "left_calf_ay", "left_calf_az",
-            "left_calf_gx", "left_calf_gy", "left_calf_gz",
-            "right_calf_emg", "right_calf_ax", "right_calf_ay", "right_calf_az",
-            "right_calf_gx", "right_calf_gy", "right_calf_gz",
-            "left_thigh_emg", "left_thigh_ax", "left_thigh_ay", "left_thigh_az",
-            "left_thigh_gx", "left_thigh_gy", "left_thigh_gz",
-            "right_thigh_emg", "right_thigh_ax", "right_thigh_ay", "right_thigh_az",
-            "right_thigh_gx", "right_thigh_gy", "right_thigh_gz",
-            "waist_ax", "waist_ay", "waist_az", "waist_gx", "waist_gy", "waist_gz"
-        ]
+        # Write CSV header - only for connected devices
+        header = ["timestamp", "patient_name", "patient_age", "activity"]
+        device_names = {1: "left_calf", 2: "right_calf", 3: "left_thigh", 4: "right_thigh", 5: "waist"}
+        
+        for device_id in connected_devices:
+            device_name = device_names.get(device_id, f"device_{device_id}")
+            if device_id in [1, 2, 3, 4]:  # Leg units have EMG
+                header.extend([
+                    f"{device_name}_emg",
+                    f"{device_name}_ax", f"{device_name}_ay", f"{device_name}_az",
+                    f"{device_name}_gx", f"{device_name}_gy", f"{device_name}_gz"
+                ])
+            else:  # Waist unit - IMU only
+                header.extend([
+                    f"{device_name}_ax", f"{device_name}_ay", f"{device_name}_az",
+                    f"{device_name}_gx", f"{device_name}_gy", f"{device_name}_gz"
+                ])
+        
         self.csv_writer.writerow(header)
         
         print(f"Session started: {session_id}")
@@ -89,42 +96,47 @@ class SessionManager:
         return csv_path
     
     def write_data(self, data: dict):
-        """Write data row to CSV"""
+        """Write data row to CSV - only for connected devices"""
         if not self.csv_writer or not self.current_session:
             return
         
         with self.lock:
             try:
-                # Extract data with defaults
                 timestamp = data.get("timestamp", 0)
+                patient_name = self.current_session.get("patient_name", "")
+                patient_age = self.current_session.get("patient_age", "")
+                activity = self.current_session.get("activity", "")
+                connected_devices = self.current_session.get("connected_devices", [])
                 
-                left_calf = data.get("left_calf", {})
-                right_calf = data.get("right_calf", {})
-                left_thigh = data.get("left_thigh", {})
-                right_thigh = data.get("right_thigh", {})
-                waist = data.get("waist", {})
+                device_names = {1: "left_calf", 2: "right_calf", 3: "left_thigh", 4: "right_thigh", 5: "waist"}
                 
                 # Helper to get EMG average
                 def get_emg_avg(unit_data):
                     emg = unit_data.get("emg", [])
-                    return sum(emg) / len(emg) if emg else 0
+                    return sum(emg) / len(emg) if emg else ""
                 
                 # Helper to get IMU values
                 def get_imu(unit_data):
                     imu = unit_data.get("imu", {})
+                    if not imu or "ax" not in imu:
+                        return ["", "", "", "", "", ""]
                     return [
-                        imu.get("ax", 0), imu.get("ay", 0), imu.get("az", 0),
-                        imu.get("gx", 0), imu.get("gy", 0), imu.get("gz", 0)
+                        imu.get("ax", ""), imu.get("ay", ""), imu.get("az", ""),
+                        imu.get("gx", ""), imu.get("gy", ""), imu.get("gz", "")
                     ]
                 
-                row = [
-                    timestamp,
-                    get_emg_avg(left_calf), *get_imu(left_calf),
-                    get_emg_avg(right_calf), *get_imu(right_calf),
-                    get_emg_avg(left_thigh), *get_imu(left_thigh),
-                    get_emg_avg(right_thigh), *get_imu(right_thigh),
-                    *get_imu(waist)
-                ]
+                # Build row - only include connected devices
+                row = [timestamp, patient_name, patient_age, activity]
+                
+                for device_id in connected_devices:
+                    device_key = device_names.get(device_id, f"device_{device_id}")
+                    unit_data = data.get(device_key, {})
+                    
+                    if device_id in [1, 2, 3, 4]:  # Leg units have EMG
+                        row.append(get_emg_avg(unit_data))
+                        row.extend(get_imu(unit_data))
+                    else:  # Waist unit - IMU only
+                        row.extend(get_imu(unit_data))
                 
                 self.csv_writer.writerow(row)
                 self.csv_file.flush()

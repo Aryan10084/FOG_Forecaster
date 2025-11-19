@@ -28,7 +28,6 @@
 #define EMG_PIN A1
 #define MOTOR_IN1 4
 #define MOTOR_IN2 5
-#define SLEEP_PIN 10
 
 #define EMG_SAMPLE_RATE 1000
 #define IMU_SAMPLE_RATE 200
@@ -70,6 +69,18 @@ volatile uint8_t emgBufferIndex = 0;
 volatile bool emgBufferReady = false;
 volatile bool emgSampleFlag = false; // set by ISR, cleared in loop
 
+// EMG filtering - BioAmp EXG Pill implementation
+// Band-Pass Butterworth IIR digital filter
+// Sampling rate: 1000.0 Hz, frequency: [74.5, 149.5] Hz
+// Filter is order 4, implemented as second-order sections (biquads)
+// Note: Coefficients scaled for 1kHz sampling (original was 500Hz)
+
+// Envelope detection
+#define ENVELOPE_BUFFER_SIZE 128
+int envelopeBuffer[ENVELOPE_BUFFER_SIZE];
+int envelopeIndex = 0;
+long envelopeSum = 0;
+
 // IMU sampling
 int16_t imuBuffer[IMU_BUFFER_SIZE * 6];
 uint8_t imuBufferIndex = 0;
@@ -83,6 +94,14 @@ void disconnect_callback(uint16_t conn_handle, uint8_t reason);
 
 // ===== SETUP =====
 void setup() {
+  // CRITICAL: Turn off motors IMMEDIATELY on boot
+  if (DEVICE_ID == 1 || DEVICE_ID == 2) {
+    pinMode(MOTOR_IN1, OUTPUT);
+    pinMode(MOTOR_IN2, OUTPUT);
+    digitalWrite(MOTOR_IN1, LOW);
+    digitalWrite(MOTOR_IN2, LOW);
+  }
+  
   // Safe boot blink
   pinMode(LED_BUILTIN, OUTPUT);
   for (int i = 0; i < 40; i++) {
@@ -105,16 +124,8 @@ void setup() {
   // ADC / Pins
   pinMode(EMG_PIN, INPUT);
   analogReadResolution(12);
-
-  if (DEVICE_ID == 1 || DEVICE_ID == 2) {
-    pinMode(MOTOR_IN1, OUTPUT);
-    pinMode(MOTOR_IN2, OUTPUT);
-    pinMode(SLEEP_PIN, OUTPUT);
-    digitalWrite(MOTOR_IN1, LOW);
-    digitalWrite(MOTOR_IN2, LOW);
-    digitalWrite(SLEEP_PIN, HIGH);  // Enable DRV8833
-    Serial.println("Motor driver enabled (SLEEP=HIGH)");
-  }
+  
+  // Motors already initialized at start of setup()
 
   // IMU init (use Wire for XIAO)
   Serial.print("Initializing IMU... ");
@@ -148,7 +159,15 @@ void loop() {
       emgSampleFlag = false;
 
       int rawValue = analogRead(EMG_PIN);
-      emgBuffer[emgBufferIndex++] = (int16_t)(rawValue - EMG_DC_OFFSET);
+      
+      // Apply BioAmp bandpass filter
+      float filtered = EMGFilter((float)rawValue);
+      
+      // Get envelope (rectified + smoothed)
+      int envelope = getEnvelope(abs((int)filtered));
+      
+      // Store envelope in buffer
+      emgBuffer[emgBufferIndex++] = (int16_t)envelope;
 
       if (emgBufferIndex >= EMG_BUFFER_SIZE) {
         emgBufferReady = true;
@@ -405,4 +424,61 @@ void sendIMUPacket() {
       dataNotifyChar.notify(packet, sizeof(packet));
     }
   }
+}
+
+// ===== EMG FILTERING (BioAmp EXG Pill) =====
+// Band-Pass Butterworth IIR digital filter
+// Sampling rate: 1000.0 Hz (adjusted from original 500Hz)
+// Frequency: [74.5, 149.5] Hz
+// Filter is order 4, implemented as second-order sections (biquads)
+// Reference: https://github.com/upsidedownlabs/BioAmp-EXG-Pill
+float EMGFilter(float input) {
+  float output = input;
+  
+  // Biquad section 1
+  {
+    static float z1, z2;
+    float x = output - 0.05159732*z1 - 0.36347401*z2;
+    output = 0.01856301*x + 0.03712602*z1 + 0.01856301*z2;
+    z2 = z1;
+    z1 = x;
+  }
+  
+  // Biquad section 2
+  {
+    static float z1, z2;
+    float x = output - -0.53945795*z1 - 0.39764934*z2;
+    output = 1.00000000*x + -2.00000000*z1 + 1.00000000*z2;
+    z2 = z1;
+    z1 = x;
+  }
+  
+  // Biquad section 3
+  {
+    static float z1, z2;
+    float x = output - 0.47319594*z1 - 0.70744137*z2;
+    output = 1.00000000*x + 2.00000000*z1 + 1.00000000*z2;
+    z2 = z1;
+    z1 = x;
+  }
+  
+  // Biquad section 4
+  {
+    static float z1, z2;
+    float x = output - -1.00211112*z1 - 0.74520226*z2;
+    output = 1.00000000*x + -2.00000000*z1 + 1.00000000*z2;
+    z2 = z1;
+    z1 = x;
+  }
+  
+  return output;
+}
+
+// Envelope detection algorithm (moving average)
+int getEnvelope(int abs_emg) {
+  envelopeSum -= envelopeBuffer[envelopeIndex];
+  envelopeSum += abs_emg;
+  envelopeBuffer[envelopeIndex] = abs_emg;
+  envelopeIndex = (envelopeIndex + 1) % ENVELOPE_BUFFER_SIZE;
+  return (envelopeSum / ENVELOPE_BUFFER_SIZE) * 2;
 }

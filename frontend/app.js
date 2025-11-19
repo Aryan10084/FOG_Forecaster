@@ -444,9 +444,15 @@ async function updateStatus() {
 async function startSession() {
     const name = document.getElementById('patient-name').value;
     const age = parseInt(document.getElementById('patient-age').value);
+    const activity = document.getElementById('activity-type').value;
     
     if (!name || !age) {
         alert('Please enter patient name and age');
+        return;
+    }
+    
+    if (!activity) {
+        alert('Please select an activity');
         return;
     }
     
@@ -456,7 +462,7 @@ async function startSession() {
     }
     
     try {
-        const response = await fetch(`/api/session/start?patient_name=${encodeURIComponent(name)}&patient_age=${age}`, {
+        const response = await fetch(`/api/session/start?patient_name=${encodeURIComponent(name)}&patient_age=${age}&activity=${encodeURIComponent(activity)}`, {
             method: 'POST'
         });
         const data = await response.json();
@@ -464,7 +470,8 @@ async function startSession() {
         isRecording = true;
         document.getElementById('btn-start-session').disabled = true;
         document.getElementById('btn-stop-session').disabled = false;
-        document.getElementById('session-status').textContent = `Recording: ${data.session_id}`;
+        document.getElementById('btn-download').disabled = true;
+        document.getElementById('session-status').textContent = `Recording: ${activity}`;
         document.getElementById('session-status').className = 'text-xs text-green-400';
     } catch (error) {
         console.error('Start session error:', error);
